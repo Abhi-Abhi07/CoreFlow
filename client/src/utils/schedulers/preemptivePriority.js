@@ -31,6 +31,7 @@ export function computePreemptivePriority(processes, contextSwitch = 0) {
           start: currentTime,
           end: nextArrival,
         });
+        lastActiveProcessId = null;
         currentTime = nextArrival;
         continue;
       } else {
