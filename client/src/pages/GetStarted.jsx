@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Cpu, Mail, Lock, User, ArrowRight, ShieldCheck, Sparkles, EyeOff, Eye, Loader2 } from 'lucide-react';
+import { Cpu, Mail, Lock, User, ArrowRight, Sparkles, EyeOff, Eye, Loader2 } from 'lucide-react';
 import { useToast } from '../utils/toastUtils.js'
 import { apiClient } from '@/services/apiClients.js';
 import ThemeToggle from '@/components/ThemeToggle.jsx';

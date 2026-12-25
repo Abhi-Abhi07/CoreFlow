@@ -69,7 +69,6 @@ export default function Profile() {
   const handleSave = async (e) => {
     e.preventDefault();
     setLoading(true);
-    const accessToken = localStorage.getItem("accessToken");
 
     try {
       const formData = new FormData();
@@ -89,7 +88,6 @@ export default function Profile() {
 
       const res = await apiClient.put(`/api/v1/user/update/${userId}`, formData, {
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           "Content-Type": "multipart/form-data"
         }
       })

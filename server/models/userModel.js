@@ -70,7 +70,7 @@ const userSchema = new mongoose.Schema({
   },
   
   // Security Tokens & OTP
-  token: { 
+  emailVerificationToken: { 
     type: String, 
     default: null 
   },

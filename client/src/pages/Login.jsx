@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Cpu, Mail, Lock, ArrowRight, ShieldCheck, Loader2, EyeOff, Eye } from 'lucide-react';
-import { apiClient } from '@/services/apiClients.js';
+import { apiClient, setAccessToken } from '@/services/apiClients.js';
 import { useToast } from '../utils/toastUtils';
 import { useDispatch } from 'react-redux';
 import { setUser } from '../redux/userSlice';
@@ -32,7 +32,8 @@ export default function Login() {
       const res = await apiClient.post(`/api/v1/auth/login`, formData);
       
       if (res.data.success) {
-        localStorage.setItem("accessToken", res.data.accessToken);
+        setAccessToken(res.data.accessToken);
+        localStorage.removeItem("accessToken");
         dispatch(setUser(res.data.user));
         useToast.success(res.data.message);
         navigate('/');

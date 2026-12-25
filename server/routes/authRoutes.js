@@ -1,5 +1,5 @@
 import express from "express";
-import { changePassword, forgotPassword, login, logout, register, reVerify, verify, verifyOTP } from "../controllers/authController.js";
+import { changePassword, forgotPassword, login, logout, refreshToken, register, reVerify, verify, verifyOTP } from "../controllers/authController.js";
 import { isAuthenticated } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -9,7 +9,8 @@ router.post("/register", register);
 router.post("/verify", verify);
 router.post("/re-verify", reVerify);
 router.post("/login", login);
-router.post("/logout", isAuthenticated,logout);
+router.post("/refresh", refreshToken);
+router.post("/logout", logout);
 
 // Password Management Endpoints
 router.post("/forgot-password", forgotPassword);

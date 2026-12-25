@@ -1,10 +1,26 @@
 import { User } from "../models/userModel.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import "dotenv/config";
 import { verifyEmail } from "../utils/emailUtils.js";
 import { Session } from '../models/sessionModel.js'
 import { sendOTPMail } from "../utils/emailUtils.js";
+
+export const getRefreshCookieOptions = () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+  };
+};
+
+export const hashToken = (token) => {
+  return crypto.createHash("sha256").update(token).digest("hex");
+};
 
 export const register = async (req, res) => {
   try {
@@ -35,12 +51,12 @@ export const register = async (req, res) => {
       password: hashedPassword,
     });
     
-    const token = jwt.sign({ id: newUser._id }, process.env.SECRET_KEY, {
+    const emailVerificationToken = jwt.sign({ id: newUser._id }, process.env.SECRET_KEY, {
       expiresIn: "10m",
     });
 
     try {
-      await verifyEmail(token, email);
+      await verifyEmail(emailVerificationToken, email);
     } catch (mailError) {
       console.error("Verification email failed:", mailError.message);
       await User.findByIdAndDelete(newUser._id);
@@ -50,18 +66,13 @@ export const register = async (req, res) => {
       });
     }
 
-    newUser.token = token;
+    newUser.emailVerificationToken = emailVerificationToken;
     await newUser.save();
-    
-    // Exclude password from the response payload for security
-    const userResponse = newUser.toObject();
-    delete userResponse.password;
 
     // 201: Successfully created a resource
     return res.status(201).json({
       success: true,
       message: "User registered successfully! Please verify your email.",
-      user: userResponse,
     });
     
   } catch (error) {
@@ -85,11 +96,11 @@ export const verify = async (req, res) => {
       });
     }
 
-    const token = authHeader.split(" ")[1];
+    const emailVerificationToken = authHeader.split(" ")[1];
     let decoded;
 
     try {
-      decoded = jwt.verify(token, process.env.SECRET_KEY);
+      decoded = jwt.verify(emailVerificationToken, process.env.SECRET_KEY);
     } catch (error) {
       if (error.name === "TokenExpiredError") {
         return res.status(401).json({ // 401 for expired authentication tokens
@@ -102,7 +113,6 @@ export const verify = async (req, res) => {
         message: "Token verification failed",
       });
     }
-``
     const user = await User.findById(decoded.id);
     if (!user) {
       return res.status(404).json({ // 404: Resource not found instead of 400
@@ -119,7 +129,7 @@ export const verify = async (req, res) => {
       });
     }
 
-    user.token = null;
+    user.emailVerificationToken = null;
     user.isVerified = true;
     await user.save();
 
@@ -164,12 +174,12 @@ export const reVerify = async (req, res) => {
     }
 
     // Generate new token
-    const newToken = jwt.sign({ id: user._id }, process.env.SECRET_KEY, { expiresIn: "10m" });
+    const newEmailVerificationToken = jwt.sign({ id: user._id }, process.env.SECRET_KEY, { expiresIn: "10m" });
 
     // Send the email (ensure verifyEmail is correctly imported and configured)
-    await verifyEmail(newToken, user.email);
+    await verifyEmail(newEmailVerificationToken, user.email);
 
-    user.token = newToken; // Update stored token
+    user.emailVerificationToken = newEmailVerificationToken; // Update stored token
     await user.save();
 
     return res.status(200).json({
@@ -222,43 +232,126 @@ export const login = async (req, res) => {
     const accessToken = jwt.sign(
       { id: existingUser._id },
       process.env.SECRET_KEY,
-      { expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN },
+      { expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || "15m" },
     );
     const refreshToken = jwt.sign(
       { id: existingUser._id },
       process.env.REFRESH_TOKEN_SECRET,
-      { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN }, 
+      { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || "30d" },
     );
+
+    // Compute SHA-256 hash of the refresh token to persist securely
+    const refreshTokenHash = hashToken(refreshToken);
+    const sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+
+    // Create a new Session record in the database
+    await Session.create({
+      userId: existingUser._id,
+      refreshTokenHash,
+      userAgent: req.headers["user-agent"] || "",
+      ipAddress: req.ip || "",
+      expiresAt: sessionExpiry,
+    });
 
     // Update user state
     existingUser.isLoggedIn = true;
     await existingUser.save();
 
-    // Check for existing session and delete it
-    await Session.deleteMany({ userId: existingUser._id });
-
-    // Create a new Session
-    await Session.create({ userId: existingUser._id });
-
     // Exclude password from the response
     const userResponse = existingUser.toObject();
     delete userResponse.password;
 
-    // Optional: Set HTTP-only secure cookie for the refresh token
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-    });
+    // Set HTTP-only secure cookie for the refresh token
+    res.cookie("refreshToken", refreshToken, getRefreshCookieOptions());
 
     return res.status(200).json({
       success: true,
       message: `Welcome back ${existingUser.firstName}`,
       user: userResponse,
       accessToken,
-      // refreshToken can be sent in response or cookie depending on architecture
-      refreshToken, 
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+export const refreshToken = async (req, res) => {
+  try {
+    const rawRefreshToken = req.cookies?.refreshToken;
+
+    if (!rawRefreshToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token is missing. Please log in.",
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(rawRefreshToken, process.env.REFRESH_TOKEN_SECRET);
+    } catch (err) {
+      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token expired or invalid. Please log in again.",
+      });
+    }
+
+    const incomingHash = hashToken(rawRefreshToken);
+    const existingSession = await Session.findOne({ refreshTokenHash: incomingHash });
+
+    // Reuse detection: If token was cryptographically valid, but not in DB, it may be a replayed/stolen token
+    if (!existingSession) {
+      console.warn(`[Security Alert] Refresh token reuse detected for user ${decoded.id}. Invalidating all sessions.`);
+      await Session.deleteMany({ userId: decoded.id });
+      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      return res.status(403).json({
+        success: false,
+        message: "Security warning: Token reuse detected. All sessions invalidated.",
+      });
+    }
+
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      await Session.deleteMany({ userId: decoded.id });
+      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    // Refresh Token Rotation (RTR): Generate new Access Token AND new Refresh Token
+    const newAccessToken = jwt.sign(
+      { id: user._id },
+      process.env.SECRET_KEY,
+      { expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || "15m" },
+    );
+
+    const newRefreshToken = jwt.sign(
+      { id: user._id },
+      process.env.REFRESH_TOKEN_SECRET,
+      { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || "30d" },
+    );
+
+    const newRefreshTokenHash = hashToken(newRefreshToken);
+
+    // Update existing session record in DB
+    existingSession.refreshTokenHash = newRefreshTokenHash;
+    existingSession.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    existingSession.userAgent = req.headers["user-agent"] || "";
+    existingSession.ipAddress = req.ip || "";
+    await existingSession.save();
+
+    // Set rotated cookie
+    res.cookie("refreshToken", newRefreshToken, getRefreshCookieOptions());
+
+    return res.status(200).json({
+      success: true,
+      accessToken: newAccessToken,
     });
   } catch (error) {
     return res.status(500).json({
@@ -270,21 +363,34 @@ export const login = async (req, res) => {
 
 export const logout = async (req, res) => {
   try {
-    const userId = req.id || (req.user && req.user._id);
+    const rawRefreshToken = req.cookies?.refreshToken;
+    let userId = req.id || (req.user && req.user._id);
 
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user session",
-      });
+    // Delete session associated with this refresh token
+    if (rawRefreshToken) {
+      const incomingHash = hashToken(rawRefreshToken);
+      await Session.deleteOne({ refreshTokenHash: incomingHash });
+      
+      if (!userId) {
+        try {
+          const decoded = jwt.decode(rawRefreshToken);
+          if (decoded && decoded.id) {
+            userId = decoded.id;
+          }
+        } catch {
+          // ignore decode errors
+        }
+      }
+    } else if (userId) {
+      await Session.deleteMany({ userId });
     }
 
-    // Delete related sessions
-    await Session.deleteMany({ userId: userId });
-    await User.findByIdAndUpdate(userId, { isLoggedIn: false });
+    if (userId) {
+      await User.findByIdAndUpdate(userId, { isLoggedIn: false });
+    }
 
-    // Clear authentication cookies if used
-    res.clearCookie("refreshToken");
+    // Clear authentication cookie
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
 
     return res.status(200).json({
       success: true,

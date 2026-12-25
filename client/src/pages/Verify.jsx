@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Cpu, Mail, ArrowRight, Sparkles, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/apiClients.js';
