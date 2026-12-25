@@ -5,7 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useToast } from '../utils/toastUtils';
 import { setUser } from '../redux/userSlice';
 import ThemeToggle from './ThemeToggle';
-import { apiClient } from '@/services/apiClients.js';
+import { apiClient, setAccessToken } from '@/services/apiClients.js';
 
 export default function Header() {
   const { user } = useSelector(store => store.user);
@@ -14,9 +14,10 @@ export default function Header() {
 
   const handleLogout = async () => {
     try {
-      const res = await apiClient.post("/api/v1/user/logout", {});
+      const res = await apiClient.post("/api/v1/auth/logout", {});
       if (res.data.success) {
         dispatch(setUser(null));
+        setAccessToken(null);
         useToast.success(res.data.message);
         navigate("/");
       }
@@ -24,6 +25,7 @@ export default function Header() {
       useToast.error(error.response?.data?.message || "Logged out locally");
     } finally {
       dispatch(setUser(null));
+      setAccessToken(null);
       localStorage.removeItem("accessToken");
       navigate("/login");
     }

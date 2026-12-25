@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Cpu, CheckCircle2, XCircle, Loader2, ArrowRight } from "lucide-react";
+import { Cpu, CheckCircle2, XCircle, Loader2 } from "lucide-react";
 import { apiClient } from "@/services/apiClients.js";
 import ThemeToggle from "@/components/ThemeToggle";
 
 export default function VerifyEmail() {
-  const { token } = useParams();
+  const { emailVerificationToken } = useParams();
   const [status, setStatus] = useState("loading");
   const [message, setMessage] = useState(
     "Verifying your workspace environment...",
@@ -30,7 +30,7 @@ export default function VerifyEmail() {
   }, [countdown]);
 
   const verifyEmail = async () => {
-    if (!token) {
+    if (!emailVerificationToken) {
       setStatus("error");
       setMessage("Verification token is missing.");
       return;
@@ -41,7 +41,7 @@ export default function VerifyEmail() {
         `/api/v1/auth/verify`,
         {},
         {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${emailVerificationToken}` },
         },
       );
       if (res.data.success) {
@@ -67,7 +67,7 @@ export default function VerifyEmail() {
       const res = await apiClient.post(
         `/api/v1/auth/re-verify`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${emailVerificationToken}` } },
       );
 
       if (res.data.success) {
@@ -86,7 +86,7 @@ export default function VerifyEmail() {
       verifyEmail();
       hasCalled.current = true;
     }
-  }, [token]);
+  }, [emailVerificationToken]);
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans flex flex-col justify-between select-none transition-colors duration-300">

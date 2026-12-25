@@ -32,16 +32,52 @@ export const verifyEmail = async (token, email) => {
   const mailConfigurations = {
     from: `"CoreFlow Team" <${process.env.USER_MAIL}>`,
     to: email,
-    subject: "Email Verification",
-    // Cleaned up the template string formatting
+    subject: "Verify Your Email - CoreFlow",
     text: `Hi There,
 
-You have recently registered an account on CoreFlow. Please follow the link below to verify your email address.
+You have recently registered an account on CoreFlow. Please follow the link below to verify your email address:
 
 ${verificationLink}
 
+This link will expire in 10 minutes. If you did not create an account, please ignore this email.
+
 Thanks,
 The CoreFlow Team`,
+    html: `
+      <div style="font-family: Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif; max-width: 520px; margin: auto; padding: 28px 24px; border: 1px solid #e6e6e6; border-radius: 10px; background-color: #ffffff; color: #1f2937;">
+        <div style="text-align: center; margin-bottom: 24px;">
+          <h2 style="color: #00d2ff; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.5px;">CoreFlow</h2>
+          <p style="color: #6b7280; font-size: 13px; margin: 4px 0 0 0;">Account Verification</p>
+        </div>
+        
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">Hello,</p>
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+          Thank you for signing up for <strong>CoreFlow</strong>. To complete your registration and activate your account, please verify your email address by clicking the button below:
+        </p>
+
+        <div style="text-align: center; margin: 32px 0;">
+          <a href="${verificationLink}" target="_blank" style="display: inline-block; background-color: #00d2ff; color: #000000; font-weight: 600; font-size: 15px; padding: 12px 32px; border-radius: 6px; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+            Verify Email Address
+          </a>
+        </div>
+
+        <p style="color: #6b7280; font-size: 13px; line-height: 1.5; margin: 0 0 8px 0;">
+          Or copy and paste this URL into your browser:
+        </p>
+        <p style="font-size: 12px; line-height: 1.5; word-break: break-all; margin: 0 0 24px 0;">
+          <a href="${verificationLink}" style="color: #0284c7; text-decoration: underline;">${verificationLink}</a>
+        </p>
+
+        <p style="color: #9ca3af; font-size: 12px; margin: 0 0 20px 0;">
+          This link will expire in <strong>10 minutes</strong>.
+        </p>
+
+        <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 20px 0;">
+        <p style="color: #9ca3af; font-size: 11px; text-align: center; margin: 0;">
+          If you did not create an account with CoreFlow, you can safely ignore this email.
+        </p>
+      </div>
+    `,
   };
 
   try {

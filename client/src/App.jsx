@@ -1,5 +1,4 @@
-import React from 'react';
-import { BrowserRouter as Router, Route, createBrowserRouter, createRoutesFromElements, RouterProvider } from 'react-router-dom';
+import { Route, createBrowserRouter, createRoutesFromElements, RouterProvider } from 'react-router-dom';
 import Layout from './Layout.jsx'
 import Home from './pages/Home.jsx'
 import Algorithms from './pages/Algorithms.jsx';
@@ -28,7 +27,7 @@ const router=createBrowserRouter(
           <Route path='get-started/' element={<GetStarted/>}/>
           <Route path="login/" element={<Login />} />
           <Route path='verify' element={<Verify/>} />
-          <Route path='verify/:token' element={<VerifyEmail/>} />
+          <Route path='verify/:emailVerificationToken' element={<VerifyEmail/>} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
       </>
     )

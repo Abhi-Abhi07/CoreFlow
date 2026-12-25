@@ -30,6 +30,13 @@ export const isAuthenticated = async (req, res, next) => {
       });
     }
 
+    if (decoded.type !== "access") {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid token type",
+      });
+    }
+
     const user = await User.findById(decoded.id);
     if (!user) {
       return res.status(404).json({ // Changed to 404 Not Found

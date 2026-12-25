@@ -69,14 +69,13 @@ export default function Profile() {
   const handleSave = async (e) => {
     e.preventDefault();
     setLoading(true);
-    const accessToken = localStorage.getItem("accessToken");
 
     try {
       const formData = new FormData();
       formData.append("firstName", userData.firstName) 
       formData.append("lastName", userData.lastName)
       formData.append("email", userData.email)
-      formData.append("address", userData.addressInfo.street)
+      formData.append("street", userData.addressInfo.street)
       formData.append("city", userData.addressInfo.city)
       formData.append("state", userData.addressInfo.state)
       formData.append("zipCode", userData.addressInfo.zipCode)
@@ -89,7 +88,6 @@ export default function Profile() {
 
       const res = await apiClient.put(`/api/v1/user/update/${userId}`, formData, {
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           "Content-Type": "multipart/form-data"
         }
       })

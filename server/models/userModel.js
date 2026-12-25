@@ -36,7 +36,8 @@ const userSchema = new mongoose.Schema({
   password: { 
     type: String, 
     required: [true, "Password is required"], 
-    minlength: 6 
+    minlength: 6,
+    select: false
   },
   
   // Profile Picture (Cloudinary Storage)
@@ -70,17 +71,25 @@ const userSchema = new mongoose.Schema({
   },
   
   // Security Tokens & OTP
-  token: { 
+  emailVerificationToken: { 
     type: String, 
-    default: null 
+    default: null,
+    select: false
   },
   otp: { 
     type: String, 
-    default: null 
+    default: null,
+    select: false
   },
   otpExpiry: { 
     type: Date, 
-    default: null 
+    default: null,
+    select: false
+  },
+  otpAttempts: {
+    type: Number,
+    default: 0,
+    select: false
   },
   
   // Contact Information

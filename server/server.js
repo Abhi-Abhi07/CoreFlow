@@ -5,6 +5,7 @@ import "dotenv/config";
 import cors from "cors";
 import dns from "dns/promises";
 import helmet from "helmet";
+import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import connectDB from './config/database/db.js';
 import userRoutes from './routes/userRoutes.js';
@@ -20,6 +21,7 @@ app.set('trust proxy', 1);
 
 // Global Middleware
 app.use(express.json());
+app.use(cookieParser());
 app.use(helmet()); 
 
 // CORS Configuration
