@@ -21,6 +21,10 @@ const sessionSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    lastUsedAt: {
+      type: Date,
+      default: Date.now,
+    },
     expiresAt: {
       type: Date,
       required: true,

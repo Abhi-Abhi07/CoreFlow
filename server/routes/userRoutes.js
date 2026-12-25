@@ -6,7 +6,7 @@ import { singleUpload } from "../middleware/multer.js";
 const router = express.Router();
 
 router.get("/all-user",isAuthenticated,isAdmin,allUser)
-router.get("/get-user/:userId",getUserById)
+router.get("/get-user/:userId",isAuthenticated,getUserById)
 router.put("/update/:id",isAuthenticated,singleUpload,updateUser)
 
 export default router; 

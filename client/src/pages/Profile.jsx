@@ -75,7 +75,7 @@ export default function Profile() {
       formData.append("firstName", userData.firstName) 
       formData.append("lastName", userData.lastName)
       formData.append("email", userData.email)
-      formData.append("address", userData.addressInfo.street)
+      formData.append("street", userData.addressInfo.street)
       formData.append("city", userData.addressInfo.city)
       formData.append("state", userData.addressInfo.state)
       formData.append("zipCode", userData.addressInfo.zipCode)

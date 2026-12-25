@@ -16,6 +16,7 @@ export default function ForgotPassword() {
   // Form Data
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [passwords, setPasswords] = useState({
     newPassword: '',
     confirmPassword: ''
@@ -50,6 +51,7 @@ export default function ForgotPassword() {
       // Backend expects email in req.params and otp in req.body
       const res = await apiClient.post(`/api/v1/auth/verify-otp/${email}`, { otp });
       if (res.data.success) {
+        setResetToken(res.data.resetToken || '');
         useToast.success("OTP Verified Successfully!");
         setStep(3);
       }
@@ -72,11 +74,20 @@ export default function ForgotPassword() {
 
     setLoading(true);
     try {
-      // Backend expects email in req.params and passwords in req.body
-      const res = await apiClient.post(`/api/v1/auth/change-password/${email}`, {
-        newPassword: passwords.newPassword,
-        confirmPassword: passwords.confirmPassword
-      });
+      // Backend expects email in req.params, passwords and resetToken in body/header
+      const res = await apiClient.post(
+        `/api/v1/auth/change-password/${email}`,
+        {
+          newPassword: passwords.newPassword,
+          confirmPassword: passwords.confirmPassword,
+          resetToken,
+        },
+        {
+          headers: resetToken
+            ? { Authorization: `Bearer ${resetToken}` }
+            : undefined,
+        }
+      );
       
       if (res.data.success) {
         useToast.success("Password reset successful! Please log in.");

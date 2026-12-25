@@ -4,8 +4,8 @@ import {cloudinary} from "../utils/cloudinary.js";
 
 export const allUser = async (_, res) => {
   try {
-    // Exclude the password and internal OTP data from the response
-    const users = await User.find().select("-password -otp -otpExpiry -token");
+    // Exclude sensitive fields from the response
+    const users = await User.find().select("-password -otp -otpExpiry -otpAttempts -emailVerificationToken");
     
     return res.status(200).json({
       success: true,
@@ -23,10 +23,21 @@ export const allUser = async (_, res) => {
 export const getUserById = async (req, res) => {
   try {
     const { userId } = req.params;
+    const loggedInUser = req.user;
 
-    // Fixed projection string syntax (space-separated instead of comma-separated)
+    if (
+      loggedInUser._id.toString() !== userId &&
+      loggedInUser.role !== "admin"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to view this profile",
+      });
+    }
+
+    // Exclude all sensitive fields from the response
     const user = await User.findById(userId).select(
-      "-password -otp -otpExpiry -token"
+      "-password -otp -otpExpiry -otpAttempts -emailVerificationToken"
     );
 
     if (!user) {
@@ -134,9 +145,13 @@ export const updateUser = async (req, res) => {
 
     const updatedUser = await user.save();
 
-    // 6. Exclude password from response
+    // 6. Exclude sensitive fields from response
     const userResponse = updatedUser.toObject();
     delete userResponse.password;
+    delete userResponse.otp;
+    delete userResponse.otpExpiry;
+    delete userResponse.otpAttempts;
+    delete userResponse.emailVerificationToken;
 
     return res.status(200).json({
       success: true,

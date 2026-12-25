@@ -18,8 +18,23 @@ export const getRefreshCookieOptions = () => {
   };
 };
 
+export const getClearCookieOptions = () => {
+  const { maxAge, ...options } = getRefreshCookieOptions();
+  return options;
+};
+
 export const hashToken = (token) => {
   return crypto.createHash("sha256").update(token).digest("hex");
+};
+
+const sanitizeUser = (user) => {
+  const userResponse = user.toObject ? user.toObject() : { ...user };
+  delete userResponse.password;
+  delete userResponse.otp;
+  delete userResponse.otpExpiry;
+  delete userResponse.otpAttempts;
+  delete userResponse.emailVerificationToken;
+  return userResponse;
 };
 
 export const register = async (req, res) => {
@@ -51,9 +66,11 @@ export const register = async (req, res) => {
       password: hashedPassword,
     });
     
-    const emailVerificationToken = jwt.sign({ id: newUser._id }, process.env.SECRET_KEY, {
-      expiresIn: "10m",
-    });
+    const emailVerificationToken = jwt.sign(
+      { id: newUser._id, type: "email_verify" },
+      process.env.SECRET_KEY,
+      { expiresIn: "10m" }
+    );
 
     try {
       await verifyEmail(emailVerificationToken, email);
@@ -66,7 +83,7 @@ export const register = async (req, res) => {
       });
     }
 
-    newUser.emailVerificationToken = emailVerificationToken;
+    newUser.emailVerificationToken = hashToken(emailVerificationToken);
     await newUser.save();
 
     // 201: Successfully created a resource
@@ -113,7 +130,14 @@ export const verify = async (req, res) => {
         message: "Token verification failed",
       });
     }
-    const user = await User.findById(decoded.id);
+    if (decoded.type !== "email_verify") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid verification token type",
+      });
+    }
+
+    const user = await User.findById(decoded.id).select("+emailVerificationToken");
     if (!user) {
       return res.status(404).json({ // 404: Resource not found instead of 400
         success: false,
@@ -126,6 +150,14 @@ export const verify = async (req, res) => {
       return res.status(200).json({
         success: true,
         message: "User is already verified",
+      });
+    }
+
+    const incomingTokenHash = hashToken(emailVerificationToken);
+    if (!user.emailVerificationToken || user.emailVerificationToken !== incomingTokenHash) {
+      return res.status(400).json({
+        success: false,
+        message: "This verification link is invalid or has been replaced by a newer link.",
       });
     }
 
@@ -174,12 +206,16 @@ export const reVerify = async (req, res) => {
     }
 
     // Generate new token
-    const newEmailVerificationToken = jwt.sign({ id: user._id }, process.env.SECRET_KEY, { expiresIn: "10m" });
+    const newEmailVerificationToken = jwt.sign(
+      { id: user._id, type: "email_verify" },
+      process.env.SECRET_KEY,
+      { expiresIn: "10m" }
+    );
 
     // Send the email (ensure verifyEmail is correctly imported and configured)
     await verifyEmail(newEmailVerificationToken, user.email);
 
-    user.emailVerificationToken = newEmailVerificationToken; // Update stored token
+    user.emailVerificationToken = hashToken(newEmailVerificationToken); // Update stored token hash
     await user.save();
 
     return res.status(200).json({
@@ -202,7 +238,7 @@ export const login = async (req, res) => {
       });
     }
 
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email }).select("+password");
     if (!existingUser) {
       return res.status(400).json({
         success: false,
@@ -230,12 +266,12 @@ export const login = async (req, res) => {
 
     // Tokens generated
     const accessToken = jwt.sign(
-      { id: existingUser._id },
+      { id: existingUser._id, type: "access" },
       process.env.SECRET_KEY,
       { expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || "15m" },
     );
     const refreshToken = jwt.sign(
-      { id: existingUser._id },
+      { id: existingUser._id, type: "refresh" },
       process.env.REFRESH_TOKEN_SECRET,
       { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || "30d" },
     );
@@ -250,6 +286,7 @@ export const login = async (req, res) => {
       refreshTokenHash,
       userAgent: req.headers["user-agent"] || "",
       ipAddress: req.ip || "",
+      lastUsedAt: new Date(),
       expiresAt: sessionExpiry,
     });
 
@@ -257,9 +294,8 @@ export const login = async (req, res) => {
     existingUser.isLoggedIn = true;
     await existingUser.save();
 
-    // Exclude password from the response
-    const userResponse = existingUser.toObject();
-    delete userResponse.password;
+    // Exclude sensitive fields from the response
+    const userResponse = sanitizeUser(existingUser);
 
     // Set HTTP-only secure cookie for the refresh token
     res.cookie("refreshToken", refreshToken, getRefreshCookieOptions());
@@ -293,10 +329,18 @@ export const refreshToken = async (req, res) => {
     try {
       decoded = jwt.verify(rawRefreshToken, process.env.REFRESH_TOKEN_SECRET);
     } catch (err) {
-      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      res.clearCookie("refreshToken", getClearCookieOptions());
       return res.status(401).json({
         success: false,
         message: "Refresh token expired or invalid. Please log in again.",
+      });
+    }
+
+    if (decoded.type && decoded.type !== "refresh") {
+      res.clearCookie("refreshToken", getClearCookieOptions());
+      return res.status(401).json({
+        success: false,
+        message: "Invalid refresh token type.",
       });
     }
 
@@ -307,7 +351,7 @@ export const refreshToken = async (req, res) => {
     if (!existingSession) {
       console.warn(`[Security Alert] Refresh token reuse detected for user ${decoded.id}. Invalidating all sessions.`);
       await Session.deleteMany({ userId: decoded.id });
-      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      res.clearCookie("refreshToken", getClearCookieOptions());
       return res.status(403).json({
         success: false,
         message: "Security warning: Token reuse detected. All sessions invalidated.",
@@ -317,7 +361,7 @@ export const refreshToken = async (req, res) => {
     const user = await User.findById(decoded.id);
     if (!user) {
       await Session.deleteMany({ userId: decoded.id });
-      res.clearCookie("refreshToken", getRefreshCookieOptions());
+      res.clearCookie("refreshToken", getClearCookieOptions());
       return res.status(404).json({
         success: false,
         message: "User not found.",
@@ -326,13 +370,13 @@ export const refreshToken = async (req, res) => {
 
     // Refresh Token Rotation (RTR): Generate new Access Token AND new Refresh Token
     const newAccessToken = jwt.sign(
-      { id: user._id },
+      { id: user._id, type: "access" },
       process.env.SECRET_KEY,
       { expiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || "15m" },
     );
 
     const newRefreshToken = jwt.sign(
-      { id: user._id },
+      { id: user._id, type: "refresh" },
       process.env.REFRESH_TOKEN_SECRET,
       { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || "30d" },
     );
@@ -344,6 +388,7 @@ export const refreshToken = async (req, res) => {
     existingSession.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     existingSession.userAgent = req.headers["user-agent"] || "";
     existingSession.ipAddress = req.ip || "";
+    existingSession.lastUsedAt = new Date();
     await existingSession.save();
 
     // Set rotated cookie
@@ -386,11 +431,14 @@ export const logout = async (req, res) => {
     }
 
     if (userId) {
-      await User.findByIdAndUpdate(userId, { isLoggedIn: false });
+      const remainingSessions = await Session.countDocuments({ userId });
+      if (remainingSessions === 0) {
+        await User.findByIdAndUpdate(userId, { isLoggedIn: false });
+      }
     }
 
     // Clear authentication cookie
-    res.clearCookie("refreshToken", getRefreshCookieOptions());
+    res.clearCookie("refreshToken", getClearCookieOptions());
 
     return res.status(200).json({
       success: true,
@@ -416,29 +464,31 @@ export const forgotPassword = async (req, res) => {
       });
     }
 
+    const genericMessage = "If the email exists in our system, an OTP has been sent.";
     const user = await User.findOne({ email });
     
-    // Security improvement: Prevent email enumeration
+    // Security improvement: Prevent email enumeration with identical responses
     if (!user) {
       return res.status(200).json({
         success: true,
-        message: "If the email exists in our system, an OTP has been sent.",
+        message: genericMessage,
       });
     }
 
-    // Generate 6 digit numeric string
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically secure 6-digit numeric OTP
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // add 10 min
 
-    user.otp = otp;
+    user.otp = hashToken(otp);
     user.otpExpiry = otpExpiry;
+    user.otpAttempts = 0;
     
     await user.save();
     await sendOTPMail(otp, email);
 
     return res.status(200).json({
       success: true,
-      message: "OTP sent to email successfully",
+      message: genericMessage,
     });
   } catch (error) {
     console.error("Forgot Password Error: ", error);
@@ -462,7 +512,7 @@ export const verifyOTP = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email }).select("+otp +otpExpiry +otpAttempts");
     if (!user) {
       return res.status(404).json({ // 404 Not Found is more standard
         success: false,
@@ -479,14 +529,42 @@ export const verifyOTP = async (req, res) => {
 
     // Check if OTP has expired
     if (user.otpExpiry < new Date()) {
+      user.otp = null;
+      user.otpExpiry = null;
+      user.otpAttempts = 0;
+      await user.save();
       return res.status(400).json({
         success: false,
         message: "OTP has expired. Please request a new one.",
       });
     }
 
-    // Check if OTP matches
-    if (user.otp !== otp) {
+    // Check if max OTP attempts exceeded
+    if ((user.otpAttempts || 0) >= 5) {
+      user.otp = null;
+      user.otpExpiry = null;
+      user.otpAttempts = 0;
+      await user.save();
+      return res.status(429).json({
+        success: false,
+        message: "Too many invalid OTP attempts. Please request a new OTP.",
+      });
+    }
+
+    // Check if hashed OTP matches
+    if (user.otp !== hashToken(String(otp).trim())) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      if (user.otpAttempts >= 5) {
+        user.otp = null;
+        user.otpExpiry = null;
+        user.otpAttempts = 0;
+        await user.save();
+        return res.status(429).json({
+          success: false,
+          message: "Too many invalid OTP attempts. Please request a new OTP.",
+        });
+      }
+      await user.save();
       return res.status(400).json({
         success: false,
         message: "OTP is invalid",
@@ -496,11 +574,20 @@ export const verifyOTP = async (req, res) => {
     // Clear the OTP fields
     user.otp = null;
     user.otpExpiry = null;
+    user.otpAttempts = 0;
     await user.save();
+
+    // Issue short-lived signed reset token proving OTP verification
+    const resetToken = jwt.sign(
+      { id: user._id, type: "password_reset" },
+      process.env.SECRET_KEY,
+      { expiresIn: "10m" }
+    );
 
     return res.status(200).json({
       success: true,
       message: "OTP verified successfully",
+      resetToken,
     });
   } catch (error) {
     console.error("Verify OTP Error: ", error);
@@ -513,9 +600,42 @@ export const verifyOTP = async (req, res) => {
 
 export const changePassword = async (req, res) => {
   try {
-    const { newPassword, confirmPassword } = req.body;
+    const { newPassword, confirmPassword, resetToken: bodyResetToken } = req.body;
     let email = req.params.email; // Make sure your route has /change-password/:email
     email = email?.trim().toLowerCase();
+
+    const authHeader = req.headers.authorization;
+    const resetToken =
+      authHeader && authHeader.startsWith("Bearer ")
+        ? authHeader.split(" ")[1]
+        : bodyResetToken;
+
+    if (!resetToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Password reset token is required. Please verify OTP first.",
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(resetToken, process.env.SECRET_KEY);
+    } catch (error) {
+      return res.status(401).json({
+        success: false,
+        message:
+          error.name === "TokenExpiredError"
+            ? "Password reset session expired. Please verify OTP again."
+            : "Invalid password reset token.",
+      });
+    }
+
+    if (decoded.type !== "password_reset") {
+      return res.status(403).json({
+        success: false,
+        message: "Invalid token type for password reset.",
+      });
+    }
 
     if (!newPassword || !confirmPassword) {
       return res.status(400).json({
@@ -536,6 +656,13 @@ export const changePassword = async (req, res) => {
       return res.status(404).json({ // 404 Not Found is more standard
         success: false,
         message: "User not found",
+      });
+    }
+
+    if (decoded.id !== user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "Reset token does not match this account.",
       });
     }
 

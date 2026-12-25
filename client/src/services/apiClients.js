@@ -3,16 +3,21 @@
 import axios from "axios";
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_URL || "http://localhost:8000",
+  baseURL: import.meta.env.VITE_URL || "http://localhost:3000",
   withCredentials: true,
 });
 
 let inMemoryAccessToken = null;
+let onAuthFailureCallback = null;
 
 export const getAccessToken = () => inMemoryAccessToken;
 
 export const setAccessToken = (token) => {
   inMemoryAccessToken = token;
+};
+
+export const setOnAuthFailure = (callback) => {
+  onAuthFailureCallback = callback;
 };
 
 // Request Interceptor: Attach in-memory access token if available
@@ -43,12 +48,15 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    // Do not attempt refresh on auth endpoints (login, register, verify, refresh itself)
+    // Do not attempt refresh on auth endpoints (login, register, verify, password reset, refresh itself)
     const isAuthRequest =
       originalRequest?.url?.includes("/api/v1/auth/login") ||
       originalRequest?.url?.includes("/api/v1/auth/register") ||
       originalRequest?.url?.includes("/api/v1/auth/verify") ||
       originalRequest?.url?.includes("/api/v1/auth/re-verify") ||
+      originalRequest?.url?.includes("/api/v1/auth/forgot-password") ||
+      originalRequest?.url?.includes("/api/v1/auth/verify-otp") ||
+      originalRequest?.url?.includes("/api/v1/auth/change-password") ||
       originalRequest?.url?.includes("/api/v1/auth/refresh");
 
     if (error.response?.status === 401 && !isAuthRequest && !originalRequest?._retry) {
@@ -79,12 +87,16 @@ apiClient.interceptors.response.use(
       } catch (refreshError) {
         processQueue(refreshError, null);
         setAccessToken(null);
+        if (typeof onAuthFailureCallback === "function") {
+          onAuthFailureCallback();
+        }
 
         // Redirect to login if user is on a protected route or session expired
         const publicPaths = [
           "/",
           "/login",
           "/get-started",
+          "/forgot-password",
           "/verify",
           "/algorithms",
           "/simulation",

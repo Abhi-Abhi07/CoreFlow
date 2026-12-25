@@ -35,7 +35,7 @@ export default function GetStarted() {
       });
       if (res.data.success) {
         useToast.success(res.data.message);
-        navigate('/verify');
+        navigate('/verify', { state: { email: formData.email } });
       }
     } catch (error) {
       console.log(error);
